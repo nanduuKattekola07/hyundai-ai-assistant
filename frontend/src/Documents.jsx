@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 
-const badge = { ready: "bg-green-100 text-green-700", processing: "bg-yellow-100 text-yellow-700", failed: "bg-red-100 text-red-700" };
+const chip = {
+  ready: "bg-emerald-100 text-emerald-700",
+  processing: "bg-amber-100 text-amber-700 animate-pulse",
+  failed: "bg-red-100 text-red-700",
+};
 
 export default function Documents() {
   const [docs, setDocs] = useState([]);
   const [model, setModel] = useState("");
   const [err, setErr] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [drag, setDrag] = useState(false);
 
   const load = () => api("/documents").then(setDocs).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, []);
@@ -17,54 +22,56 @@ export default function Documents() {
     return () => clearInterval(t);
   }, [docs]);
 
-  const upload = async (e) => {
-    const file = e.target.files[0];
+  const doUpload = async (file) => {
     if (!file) return;
     setErr(""); setUploading(true);
     const form = new FormData();
     form.append("file", file); form.append("vehicle_model", model);
     try { await api("/documents", { method: "POST", form }); setModel(""); await load(); }
     catch (x) { setErr(x.message); }
-    setUploading(false); e.target.value = "";
+    setUploading(false);
   };
   const remove = async (id) => {
     if (!confirm("Delete this brochure?")) return;
     await api(`/documents/${id}`, { method: "DELETE" }); load();
   };
+  const ready = docs.filter((d) => d.status === "ready").length;
 
   return (
-    <div className="h-full overflow-y-auto p-4 max-w-4xl mx-auto">
-      <div className="bg-white rounded-xl shadow p-4 mb-4 space-y-3">
-        <h2 className="font-semibold text-[#002c5f]">Upload a Hyundai brochure (PDF)</h2>
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input className="border rounded-lg p-2 flex-1" placeholder="Vehicle model e.g. Alcazar (optional, auto-detected from file name)" value={model} onChange={(e) => setModel(e.target.value)} />
-          <label className="bg-[#002c5f] text-white rounded-lg px-4 py-2 text-center cursor-pointer">
-            {uploading ? "Uploading..." : "Choose PDF"}
-            <input type="file" accept="application/pdf" className="hidden" onChange={upload} disabled={uploading} />
-          </label>
-        </div>
-        {err && <p className="text-red-600 text-sm">{err}</p>}
+    <div className="h-full overflow-y-auto p-4 max-w-4xl mx-auto space-y-4">
+      <div className="grid grid-cols-3 gap-3 fade-up">
+        {[["📄", docs.length, "Brochures"], ["✅", ready, "Ready"], ["⏳", docs.length - ready, "Pending"]].map(([i, n, l]) => (
+          <div key={l} className="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 text-center">
+            <div className="text-xl">{i}</div><div className="text-2xl font-bold text-[#002c5f]">{n}</div><div className="text-xs text-slate-500">{l}</div>
+          </div>
+        ))}
       </div>
-      <div className="bg-white rounded-xl shadow overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-100 text-left">
-            <tr><th className="p-3">Document</th><th className="p-3">Model</th><th className="p-3">Uploaded</th><th className="p-3">Status</th><th className="p-3"></th></tr>
-          </thead>
-          <tbody>
-            {docs.length === 0 && <tr><td colSpan="5" className="p-6 text-center text-slate-400">No brochures yet. Upload one above.</td></tr>}
-            {docs.map((d) => (
-              <tr key={d.id} className="border-t">
-                <td className="p-3 break-all">{d.filename}</td>
-                <td className="p-3">{d.vehicle_model}</td>
-                <td className="p-3 whitespace-nowrap">{new Date(d.uploaded_at + "Z").toLocaleString()}</td>
-                <td className="p-3"><span className={`px-2 py-1 rounded-full text-xs ${badge[d.status]}`}>{d.status}</span>
-                  {d.status === "ready" && <span className="text-xs text-slate-400 ml-1">{d.chunks} chunks</span>}
-                  {d.error && <div className="text-xs text-red-600 mt-1">{d.error}</div>}</td>
-                <td className="p-3"><button onClick={() => remove(d.id)} className="text-red-600 hover:underline">Delete</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+
+      <label onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+        onDrop={(e) => { e.preventDefault(); setDrag(false); doUpload(e.dataTransfer.files[0]); }}
+        className={`block cursor-pointer text-center rounded-3xl border-2 border-dashed p-8 transition bg-white ${drag ? "border-[#00aad2] bg-sky-50" : "border-slate-300 hover:border-[#00aad2]"}`}>
+        <div className="text-4xl">{uploading ? "⏳" : "📤"}</div>
+        <p className="font-semibold text-[#002c5f] mt-1">{uploading ? "Uploading…" : "Drag & drop a Hyundai brochure PDF, or click to browse"}</p>
+        <p className="text-xs text-slate-400">Tip: name files like Alcazar.pdf so the model is detected</p>
+        <input type="file" accept="application/pdf" className="hidden" disabled={uploading} onChange={(e) => { doUpload(e.target.files[0]); e.target.value = ""; }} />
+      </label>
+      <input className="w-full border border-slate-200 rounded-xl p-2.5 bg-white text-sm outline-none focus:ring-2 focus:ring-[#00aad2]" placeholder="Vehicle model (optional) — type before uploading, e.g. Alcazar" value={model} onChange={(e) => setModel(e.target.value)} />
+      {err && <p className="text-red-600 text-sm bg-red-50 rounded-lg p-2">{err}</p>}
+
+      <div className="space-y-3">
+        {docs.length === 0 && <p className="text-center text-slate-400 py-8">No brochures yet. Upload your first one above 👆</p>}
+        {docs.map((d) => (
+          <div key={d.id} className="fade-up bg-white rounded-2xl shadow-sm border border-slate-100 p-4 flex flex-wrap items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#002c5f] to-[#00aad2] grid place-items-center text-white text-xl">📘</div>
+            <div className="flex-1 min-w-[180px]">
+              <p className="font-semibold break-all">{d.filename}</p>
+              <p className="text-xs text-slate-500">🚗 {d.vehicle_model} · {new Date(d.uploaded_at + "Z").toLocaleString()}</p>
+              {d.error && <p className="text-xs text-red-600 mt-1">{d.error}</p>}
+            </div>
+            <span className={`px-3 py-1 rounded-full text-xs font-medium ${chip[d.status]}`}>{d.status}{d.status === "ready" ? ` · ${d.chunks} chunks` : ""}</span>
+            <button onClick={() => remove(d.id)} className="text-red-500 hover:bg-red-50 rounded-lg px-3 py-1.5 text-sm">🗑 Delete</button>
+          </div>
+        ))}
       </div>
     </div>
   );
